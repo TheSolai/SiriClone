@@ -31,22 +31,21 @@ public class ChatEntity: NSManagedObject, Identifiable {
     @NSManaged public var isPinned: Bool
     @NSManaged public var lastSequence: Int64
 
-    // Cache for supportsSequencing check - computed once per app lifecycle
-    private static var _supportsSequencingCache: Bool?
-    
+    // P3-10 fix: key the cache on the NSManagedObjectModel identity so a
+    // schema swap (e.g. via ProgrammaticMigrator or an App Store update that
+    // ships a new .xcdatamodeld) invalidates the cache instead of silently
+    // using the old answer.
+    private static var _supportsSequencingCache: [ObjectIdentifier: Bool] = [:]
+
     private var supportsSequencing: Bool {
-        // Return cached value if available
-        if let cached = ChatEntity._supportsSequencingCache {
-            return cached
-        }
-        
-        // Compute and cache the value
         guard let context = self.managedObjectContext,
               let model = context.persistentStoreCoordinator?.managedObjectModel else {
-            return true // Default to true if we can't check, but don't cache yet
+            return true // Default to true if we can't introspect.
         }
+        let key = ObjectIdentifier(model)
+        if let cached = Self._supportsSequencingCache[key] { return cached }
         let supports = model.entitiesByName["MessageEntity"]?.attributesByName["sequence"] != nil
-        ChatEntity._supportsSequencingCache = supports
+        Self._supportsSequencingCache[key] = supports
         return supports
     }
 

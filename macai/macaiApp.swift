@@ -107,10 +107,13 @@ struct macaiApp: App {
     let persistenceController = PersistenceController.shared
 
     init() {
-        ValueTransformer.setValueTransformer(
-            RequestMessagesTransformer(),
-            forName: RequestMessagesTransformer.name
-        )
+        // P3-1 fix: RequestMessagesTransformer is auto-registered via
+        // `@objc(RequestMessagesTransformer)` on the class itself; the manual
+        // setValueTransformer call below was a redundant double-registration
+        // that triggered Swift 6 strict-concurrency warnings. Keep the file
+        // (referenced by macaiDataModel.xcdatamodeld for the legacy
+        // requestMessages Transformable attribute) but skip the explicit
+        // registration.
         NotificationPresenter.shared.configure()
         NotificationPresenter.shared.requestAuthorizationIfNeeded()
     }

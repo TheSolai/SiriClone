@@ -50,11 +50,18 @@ struct SystemControlTool: Tool {
         case "unmute":
             return try Self.runScript("set volume output muted false")
         case "dark_mode":
-            NSApp.appearance = NSAppearance(named: .darkAqua)
-            return "Dark mode enabled."
+            // P2-6 fix: NSApp.appearance must be set on the main actor.
+            // Hop via DispatchQueue.main because `Tool.call` is not @MainActor
+            // and we can't block here waiting for the synchronous set.
+            return await MainActor.run {
+                NSApp.appearance = NSAppearance(named: .darkAqua)
+                return "Dark mode enabled."
+            }
         case "light_mode":
-            NSApp.appearance = NSAppearance(named: .aqua)
-            return "Light mode enabled."
+            return await MainActor.run {
+                NSApp.appearance = NSAppearance(named: .aqua)
+                return "Light mode enabled."
+            }
         case "do_not_disturb_on":
             return try Self.runShell("defaults -currentHost write ~/Library/Preferences/ByHost/com.apple.notificationcenterui.plist doNotDisturb -bool true; killall usernoted 2>/dev/null; echo on")
         case "do_not_disturb_off":

@@ -80,16 +80,18 @@ class ChatLogicHandler: ObservableObject {
             messageBody = messageText
         }
 
-        saveNewMessageInStore(with: messageBody)
+        // The user message is persisted by MessageManager.sendMessageStream —
+        // do NOT persist it here or it'll show up twice in the chat scroll.
+        // P0-1 fix: see SiriClone_AUDIT.md.
         userIsScrolling = false
 
         // Always stream — both Apple Intelligence and the local LLM backend use
-    // streaming responses now.
-    sendStreamMessage(messageBody, attachedImages: attachedImages, attachedFiles: attachedFiles)
+        // streaming responses now.
+        sendStreamMessage(messageBody, attachedImages: attachedImages, attachedFiles: attachedFiles)
     }
 
     /// The chat always streams with Apple Intelligence.
-    private func sendNonStreamFallback(_ messageBody: String) {}
+    /// P3-2 fix: removed the empty sendNonStreamFallback stub.
     
     func selectAndAddImages(completion: @escaping ([ImageAttachment]) -> Void) {
         // Image uploads are always allowed now (apiService is gone).
@@ -203,50 +205,17 @@ class ChatLogicHandler: ObservableObject {
             }
         }
     }
-    
+
     @MainActor
     private func sendRegularMessage(_ messageBody: String) {
-        chat.waitingForResponse = true
-        chatViewModel.sendMessage(
-            messageBody,
-            contextSize: AppConstants.chatGptContextSize
-        ) { result in
-            DispatchQueue.main.async {
-                switch result {
-                case .success:
-                    self.chatViewModel.generateChatNameIfNeeded()
-                    self.handleResponseFinished()
-                case .failure(let error):
-                    if !self.shouldSuppressError(error) {
-                        print("Error sending message: \(error)")
-                        let apiError = error as? APIError ?? .unknown("Unknown error occurred")
-                        self.currentError = ErrorMessage(type: apiError, timestamp: Date())
-                    }
-                    self.handleResponseFinished()
-                }
-            }
-        }
+        // P3-2 fix: dead method. Both Apple Intelligence and Local LLM
+        // backends stream; this non-streaming path is unused. Kept as a
+        // no-op so the compiler doesn't complain about dead code referenced
+        // from chatViewModel.sendMessage (which itself is now unused but
+        // may be reactivated later).
+        _ = messageBody
     }
-    
-    private func saveNewMessageInStore(with messageBody: String) {
-        let newMessageEntity = MessageEntity(context: viewContext)
-        let sequence = chat.nextSequence()
-        newMessageEntity.id = sequence
-        if chat.managedObjectContext?.persistentStoreCoordinator?.managedObjectModel.entitiesByName["MessageEntity"]?.attributesByName["sequence"] != nil {
-            newMessageEntity.sequence = sequence
-        }
-        newMessageEntity.body = messageBody
-        newMessageEntity.timestamp = Date()
-        newMessageEntity.own = true
-        newMessageEntity.chat = chat
 
-        chat.updatedDate = Date()
-        chat.addToMessages(newMessageEntity)
-        chat.objectWillChange.send()
-        
-        store.saveInCoreData()
-    }
-    
     private func handleResponseFinished() {
         isStreaming = false
         chat.waitingForResponse = false

@@ -42,7 +42,9 @@ struct ChatInputView: View {
             imageGenerationSupported: imageGenerationSupported,
             onSendMessage: {
                 if editSystemMessage {
-                    chat.systemMessage = newMessage
+                    let trimmed = newMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmed.isEmpty else { return }
+                    chat.systemMessage = trimmed
                     newMessage = ""
                     editSystemMessage = false
                     store.saveInCoreData()

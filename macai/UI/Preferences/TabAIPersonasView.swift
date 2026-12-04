@@ -60,8 +60,6 @@ struct TabAIPersonasView: View {
         .frame(minHeight: 300)
         .onChange(of: selectedPersonaID) { id in
             selectedPersona = personas.first(where: { $0.objectID == id })
-            print("Selected Assistant ID: \(id)")
-            print("Selected Assistant: \(selectedPersona?.name ?? "nil")")
         }
         .sheet(isPresented: $isShowingAddOrEditPersona) {
             PersonaDetailView(
@@ -165,7 +163,6 @@ struct TabAIPersonasView: View {
     private func onEdit() {
         selectedPersona = personas.first(where: { $0.objectID == selectedPersonaID })
         isShowingAddOrEditPersona = true
-        print("Opening Assistant Detail View: \(selectedPersona?.name ?? "nil")")
     }
 
     private func getPersonaColor(persona: PersonaEntity) -> Color? {
@@ -194,6 +191,7 @@ struct PersonaDetailView: View {
     @State private var systemMessage: String = ""
     @State private var showingDeleteConfirmation = false
     @State private var temperature: Float = AppConstants.defaultPersonaTemperature
+    @State private var saveError: String? = nil
 
     var body: some View {
         VStack(alignment: .leading) {
@@ -285,7 +283,6 @@ struct PersonaDetailView: View {
         }
         .padding()
         .onAppear {
-            print(">> Assistant: \(persona?.name ?? "")")
             if let persona = persona {
                 name = persona.name ?? ""
                 color = Color(hex: persona.color ?? "#FFFFFF") ?? .white
@@ -303,6 +300,14 @@ struct PersonaDetailView: View {
                 },
                 secondaryButton: .cancel()
             )
+        }
+        .alert("Couldn't save", isPresented: Binding(
+            get: { saveError != nil },
+            set: { if !$0 { saveError = nil } }
+        )) {
+            Button("OK", role: .cancel) { saveError = nil }
+        } message: {
+            Text(saveError ?? "")
         }
     }
 
@@ -365,11 +370,14 @@ struct PersonaDetailView: View {
         do {
             personaToSave.objectWillChange.send()
             try viewContext.save()
+            saveError = nil
             presentationMode.wrappedValue.dismiss()
         }
         catch {
+            // P0-3 fix: surface the error to the user instead of crashing
+            // the app and losing their typed system message.
             let nsError = error as NSError
-            fatalError("Unresolved error \(nsError), \(nsError.userInfo)")
+            saveError = "Couldn't save the assistant: \(nsError.localizedDescription)"
         }
     }
 
@@ -378,11 +386,12 @@ struct PersonaDetailView: View {
             viewContext.delete(personaToDelete)
             do {
                 try viewContext.save()
+                saveError = nil
                 presentationMode.wrappedValue.dismiss()
             }
             catch {
                 let nsError = error as NSError
-                fatalError("Unresolved error \(nsError), \(nsError.userInfo)")
+                saveError = "Couldn't delete the assistant: \(nsError.localizedDescription)"
             }
         }
     }

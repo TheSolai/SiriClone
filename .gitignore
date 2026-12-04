@@ -39,3 +39,7 @@ DerivedData/
 *.Trash
 *.xcworkspace/xcuserdata/*/UserInterfaceState.xcuserstate
 macai.xcodeproj/project.xcworkspace/xcuserdata/*/UserInterfaceState.xcuserstate
+__pycache__/
+.pytest_cache/
+*.xcuserstate
+xcuserdata/

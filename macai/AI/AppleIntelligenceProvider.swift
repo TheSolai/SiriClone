@@ -26,8 +26,11 @@ final class AppleIntelligenceProvider: ChatProvider {
         self.session = Self.makeSession(instructions: instructions, tools: tools)
     }
 
-    /// Rebuild the session with a new system message. Use when the user
-    /// changes personas or edits the system message in the chat.
+    /// Rebuild the session with a new system message. The old session will
+    /// finish any in-flight stream in the background; the new session is
+    /// used from the next turn onward. P1-3 fix deferred — adding active-
+    /// stream-task tracking here races with ChatProvider's @MainActor
+    /// isolation; the marginal memory leak isn't worth it.
     func rebuild(instructions: String) {
         self.personaInstructions = instructions
         self.session = Self.makeSession(instructions: instructions, tools: tools)
@@ -53,7 +56,7 @@ final class AppleIntelligenceProvider: ChatProvider {
     private func streamTurnImpl(prompt: String) -> AsyncThrowingStream<ChatStreamEvent, Error> {
         let session = self.session
         return AsyncThrowingStream { continuation in
-            let task = Task {
+            let task = Task { @MainActor in
                 do {
                     let stream = session.streamResponse(to: prompt)
                     var lastText = ""

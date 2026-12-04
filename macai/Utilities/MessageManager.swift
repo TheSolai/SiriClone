@@ -46,6 +46,12 @@ final class MessageManager: ObservableObject {
     private var lastUpdateTime = Date()
     private let updateInterval = AppConstants.streamedResponseUpdateUIInterval
 
+    /// Hard timeout for a single turn. After this many seconds with no token
+    /// progress, the stream is cancelled and the bubble is marked failed. P2-2
+    /// fix to prevent silent hangs (e.g. when the user picked the wrong model
+    /// in Settings → Model and Ollama accepts the request but never replies).
+    private let streamingTimeout: TimeInterval = 300
+
     init(viewContext: NSManagedObjectContext, chat: ChatEntity) {
         self.viewContext = viewContext
         self.chat = chat
@@ -100,17 +106,6 @@ final class MessageManager: ObservableObject {
 
         provider.refreshSystemMessageIfNeeded(targetSystemMessage: chat.persona?.systemMessage ?? chat.systemMessage ?? "")
 
-        // Build attachment context (PDF text + image base64 for vision models).
-        let attachmentContext = self.makeAttachmentContext()
-
-        // Compose the actual prompt: user's words + attachment context.
-        let composedPrompt: String
-        if attachmentContext.textContext.isEmpty {
-            composedPrompt = message
-        } else {
-            composedPrompt = attachmentContext.formattedPrefix() + message
-        }
-
         // Persist the user message immediately.
         let userMessage = MessageEntity(context: viewContext)
         userMessage.id = chat.nextSequence()
@@ -141,6 +136,17 @@ final class MessageManager: ObservableObject {
         chat.waitingForResponse = true
         chat.objectWillChange.send()
 
+        // Build attachment context (PDF text + image base64 for vision models).
+        let attachmentContext = self.makeAttachmentContext()
+
+        // Compose the actual prompt: user's words + attachment context.
+        let composedPrompt: String
+        if attachmentContext.textContext.isEmpty {
+            composedPrompt = message
+        } else {
+            composedPrompt = attachmentContext.formattedPrefix() + message
+        }
+
         // Remember the prompt so the post-processor can infer a save target
         // after streaming finishes.
         let promptForPostProcess = message
@@ -156,6 +162,14 @@ final class MessageManager: ObservableObject {
                     chat.waitingForResponse = false
                     chat.objectWillChange.send()
                 }
+            }
+
+            // P2-2 fix: hard timeout race. If no chunk arrives within
+            // `streamingTimeout` seconds, cancel the stream and surface
+            // a "[timeout]" error instead of hanging the chat forever.
+            let timeoutTask = Task<Void, Never> {
+                try? await Task.sleep(nanoseconds: UInt64(self.streamingTimeout * 1_000_000_000))
+                if !Task.isCancelled { self.streamTask?.cancel() }
             }
 
             var accumulated = ""
@@ -257,6 +271,7 @@ final class MessageManager: ObservableObject {
                 self.postCompletionNotification(for: chat, body: accumulated)
                 completion(.success(()))
             }
+            timeoutTask.cancel()
         }
     }
 

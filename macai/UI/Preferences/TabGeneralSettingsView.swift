@@ -181,7 +181,7 @@ struct TabGeneralSettingsView: View {
                                 .fontWeight(.medium)
                             Spacer()
                         }
-                        Text("All chats run on Apple Intelligence (Foundation Models) on this Mac. Nothing leaves your device unless you explicitly send a chat over Shortcuts.")
+                        Text("By default, chats run on Apple Intelligence (Foundation Models) on this Mac. To talk to a local server instead (Ollama, llama.cpp, vLLM, LM Studio), switch the provider in Settings → Model. Local-server traffic stays on this Mac but is no longer Foundation Models.")
                             .foregroundColor(.secondary)
                             .font(.callout)
                             .fixedSize(horizontal: false, vertical: true)

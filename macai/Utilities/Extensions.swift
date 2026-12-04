@@ -177,7 +177,6 @@ extension PersistenceController {
         chat.createdDate = Date()
         chat.updatedDate = Date()
         chat.systemMessage = AppConstants.defaultAppleIntelligenceSystemMessage
-        chat.gptModel = AppConstants.defaultPrimaryModel
         chat.lastSequence = 0
 
         let persona = PersonaEntity(context: viewContext)

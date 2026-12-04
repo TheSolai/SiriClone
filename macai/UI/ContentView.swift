@@ -200,9 +200,6 @@ struct ContentView: View {
         let chat = ChatEntity(context: viewContext)
         chat.id = uuid
         chat.newChat = true
-        chat.temperature = 1
-        chat.top_p = 1.0
-        chat.behavior = "default"
         chat.draftMessage = ""
         chat.createdDate = Date()
         chat.updatedDate = Date()

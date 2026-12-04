@@ -94,12 +94,13 @@ struct ChatListRow: View, Equatable {
             Button(action: { renameChat(chat) }) {
                 Label("Rename", systemImage: "pencil")
             }
-            if chat.apiService?.generateChatNames ?? false {
-                Button(action: {
-                    chatViewModel.regenerateChatName()
-                }) {
-                    Label("Regenerate Name", systemImage: "arrow.clockwise")
-                }
+            // P3-1 fix: apiService was the multi-provider plumbing; chat-name
+            // regeneration is always available now (auto-generated on first
+            // turn via MessageManager.generateChatNameIfNeeded).
+            Button(action: {
+                chatViewModel.regenerateChatName()
+            }) {
+                Label("Regenerate Name", systemImage: "arrow.clockwise")
             }
             Button(action: { clearChat(chat) }) {
                 Label("Clear Chat", systemImage: "eraser")

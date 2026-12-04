@@ -254,35 +254,38 @@ final class LocalLLMProvider: ChatProvider {
         var finishReason: String?
         var toolCalls: [OpenAIToolCall] = []
 
-        for try await line in bytes.lines {
+        // P1-1 fix: split on SSE event boundaries (`\n\n`), not raw lines
+        // (`\n`). We accumulate raw bytes and decode at event boundaries so
+        // UTF-8 multi-byte sequences and JSON containing literal newlines are
+        // preserved.
+        var pendingBytes: [UInt8] = []
+        let newline: UInt8 = 0x0A
+        let boundary: [UInt8] = [newline, newline]
+        for try await byte in bytes {
             if Task.isCancelled { throw CancellationError() }
-            if line.isEmpty { continue }
-            if !line.hasPrefix("data:") { continue }
-            let payload = line.dropFirst("data:".count).trimmingCharacters(in: .whitespaces)
-            if payload == "[DONE]" { break }
-
-            guard let data = payload.data(using: .utf8) else { continue }
-            guard let chunk = try? JSONDecoder().decode(OpenAIStreamChunk.self, from: data) else {
-                // Some servers prefix chunks with garbage or vary the format.
-                continue
-            }
-
-            for choice in chunk.choices {
-                if let delta = choice.delta {
-                    if let content = delta.content, !content.isEmpty {
-                        assistantText += content
-                        try await onDelta(content)
-                    }
-                    if let toolDelta = delta.toolCalls {
-                        for td in toolDelta {
-                            mergeToolCallDelta(td, into: &toolCalls)
-                        }
-                    }
+            pendingBytes.append(byte)
+            if pendingBytes.count >= 2 &&
+               pendingBytes.suffix(2) == boundary {
+                let eventData = Data(pendingBytes.dropLast(2))
+                pendingBytes.removeAll(keepingCapacity: true)
+                if let eventRaw = String(data: eventData, encoding: .utf8) {
+                    try await processSSEEvent(eventRaw,
+                        assistantText: &assistantText,
+                        finishReason: &finishReason,
+                        toolCalls: &toolCalls,
+                        onDelta: onDelta)
                 }
-                if let fr = choice.finishReason {
-                    finishReason = fr
-                }
+                if finishReason == "stop" { break }
             }
+        }
+        // Flush any trailing event without a closing blank line.
+        if !pendingBytes.isEmpty,
+           let eventRaw = String(data: Data(pendingBytes), encoding: .utf8) {
+            try await processSSEEvent(eventRaw,
+                assistantText: &assistantText,
+                finishReason: &finishReason,
+                toolCalls: &toolCalls,
+                onDelta: onDelta)
         }
 
         if let fr = finishReason {
@@ -312,7 +315,18 @@ final class LocalLLMProvider: ChatProvider {
         _ delta: OpenAIToolCallDelta,
         into accumulator: inout [OpenAIToolCall]
     ) {
-        let index = max(0, delta.index ?? accumulator.count)
+        // P1-2 fix: when `delta.index` is nil, treat this as a continuation
+        // of the most recent tool-call entry. The previous fallback used
+        // `accumulator.count` which grew unbounded and corrupted the wrong
+        // slot when a server stopped emitting `index` mid-stream.
+        let index: Int
+        if let explicit = delta.index {
+            index = max(0, explicit)
+        } else if !accumulator.isEmpty {
+            index = accumulator.count - 1
+        } else {
+            index = 0
+        }
         while accumulator.count <= index {
             accumulator.append(OpenAIToolCall(
                 id: "",
@@ -336,6 +350,51 @@ final class LocalLLMProvider: ChatProvider {
             }
         }
         accumulator[index] = existing
+    }
+
+    /// Parse a single SSE event (already stripped of its trailing `\n\n`).
+    /// Concatenates any `data:` lines into one payload and dispatches.
+    private func processSSEEvent(
+        _ eventRaw: String,
+        assistantText: inout String,
+        finishReason: inout String?,
+        toolCalls: inout [OpenAIToolCall],
+        onDelta: (String) async throws -> Void
+    ) async throws {
+        var payload = ""
+        for line in eventRaw.split(separator: "\n", omittingEmptySubsequences: false) {
+            if line.hasPrefix("data:") {
+                let value = line.dropFirst("data:".count).trimmingCharacters(in: .whitespaces)
+                if !payload.isEmpty { payload += "\n" }
+                payload += value
+            }
+            // We ignore other SSE fields (event:, id:, retry:) — not used.
+        }
+        if payload.isEmpty || payload == "[DONE]" { return }
+
+        guard let data = payload.data(using: .utf8) else { return }
+        guard let chunk = try? JSONDecoder().decode(OpenAIStreamChunk.self, from: data) else {
+            // P1-1 follow-up: log decode failures instead of dropping silently.
+            print("[LocalLLMProvider] failed to decode SSE chunk: \(payload.prefix(200))")
+            return
+        }
+
+        for choice in chunk.choices {
+            if let delta = choice.delta {
+                if let content = delta.content, !content.isEmpty {
+                    assistantText += content
+                    try await onDelta(content)
+                }
+                if let toolDelta = delta.toolCalls {
+                    for td in toolDelta {
+                        mergeToolCallDelta(td, into: &toolCalls)
+                    }
+                }
+            }
+            if let fr = choice.finishReason {
+                finishReason = fr
+            }
+        }
     }
 
     // MARK: - Tool invocation

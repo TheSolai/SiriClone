@@ -160,10 +160,11 @@ struct ChatView: View {
                 newMessage = draftManager.draftMessage(for: chat)
             }
         }
-        .onChange(of: chatViewModel.sortedMessages.count) { newCount in
-            if newCount == 1 {
-                withAnimation { isBottomContainerExpanded = false }
-            }
+        .onChange(of: chatViewModel.sortedMessages.count) { _ in
+            // P0-2 fix: previously this collapsed the persona selector after
+            // the user sent their first message, hiding the agent strip right
+            // when they needed it. The toggle button in the column header
+            // (ChatBottomContainerView) is the user-driven way to show/hide.
         }
         .onChange(of: chat.lastMessage?.body) { _ in
             guard let lastMessage = chat.lastMessage, !lastMessage.own else { return }
